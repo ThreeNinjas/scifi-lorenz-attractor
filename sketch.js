@@ -2,9 +2,11 @@ let sigma; // = 46; //10;
 let rho; // = 93; //28;
 let beta; // = 30.11; //8/3;
 let attractor = [];
+let unfilteredAttractor = [];
 
 let coordinates = {x: 0.1, y: 0, z: 0}
 attractor.push(coordinates);
+unfilteredAttractor.push(coordinates);
 let dt = 0.001;
 let currentLoop = 0;
 let maxLoops = 1000000;
@@ -21,10 +23,19 @@ serverURL += "weather/guys";
 let data = null;
 let position = false;
 
+let attractorBounds = {
+    x: {min: Infinity, max: -Infinity},
+    y: {min: Infinity, max: -Infinity},
+    z: {min: Infinity, max: -Infinity},
+};
+
+let absoluteLimit = 2000;
+let distanceThreshold = 2;
+
 async function setup() {
     createCanvas(400, 400, WEBGL);
 
-    const lcarsFont = await loadFont('/fonts/Antonio-Regular.ttf');
+    const lcarsFont = await loadFont('fonts/Antonio-Regular.ttf');
     textFont(lcarsFont);
     textStyle(NORMAL);
  
@@ -57,11 +68,24 @@ function draw() {
     if (!stability) {
         for (let i = 0; i < 20 && currentLoop < maxLoops; i++, currentLoop++) {
                 coordinates = lorenzCoordinates(coordinates, dt);
-                attractor.push(coordinates);
+                if (![coordinates.x, coordinates.y, coordinates.z].every(v => Number.isFinite(v) && Math.abs(v) <= absoluteLimit)) {
+                    break;
+                }
+                updateBounds(coordinates);
+
+                if (distanceThresholdMet(attractor.at(-1), coordinates)) {
+                    attractor.push(coordinates);
+                }
+
+                unfilteredAttractor.push(coordinates);
+                if (unfilteredAttractor.length > 10) {
+                    unfilteredAttractor.shift();
+                }
+
         }
     }
     
-    if (detectStability(attractor.slice(-10))) {
+    if (unfilteredAttractor.length >= 10 && detectStability(unfilteredAttractor)) {
         stability = true;
     }
 
@@ -73,14 +97,16 @@ function draw() {
         let center = findAttractorCenter(attractor);
         scale(fitToScreen(attractor));
         translate(-center.x, -center.y, -center.z);
-
-        noFill();
-        beginShape();
-            attractor.forEach(p => {
-                stroke(attractorColor(p));
-                vertex(p.x, p.y, p.z);
-            })
-        endShape();
+        if (attractor.length > 1) {
+            noFill();
+            beginShape();
+                attractor.forEach(p => {
+                    stroke(attractorColor(p));
+                    vertex(p.x, p.y, p.z);
+                })
+            endShape();
+        }
+        
     
     pop();
 
@@ -126,9 +152,12 @@ function lorenzCoordinates({x, y, z}, dt) {
 }
 
 function attractorColor({x, y, z}) {
-    return '#'+mapColor(x, {min: 30, max: 40})+
-        mapColor(y, {min: -30, max: 30})+ 
-        mapColor(z, {min: 0, max: 55})+'ff';
+    let zRange = {
+        max: attractorBounds.z.max,
+        min: attractorBounds.z.min
+    };
+
+    return lerpColor(color('#9966ff'), color('#ffaa00'), map(z, zRange.min, zRange.max, 0, 1, true))
 }
 
 function mapColor(coord, {min, max}) {
@@ -137,16 +166,16 @@ function mapColor(coord, {min, max}) {
 
 function findAttractorCenter(attractor) {
     return {
-        x: (Math.min(...attractor.map(p => p.x)) + Math.max(...attractor.map(p => p.x))) / 2,
-        y: (Math.min(...attractor.map(p => p.y)) + Math.max(...attractor.map(p => p.y))) / 2,
-        z: (Math.min(...attractor.map(p => p.z)) + Math.max(...attractor.map(p => p.z))) / 2,
+        x: (attractorBounds.x.min + attractorBounds.x.max) / 2,
+        y: (attractorBounds.y.min + attractorBounds.y.max) / 2,
+        z: (attractorBounds.z.min + attractorBounds.z.max) / 2,
     }
 }
 
 function findBoundingRadius(attractor) {
-    let center = findAttractorCenter(attractor);
-
-    return Math.max(...attractor.map(p => 
+    let center = findAttractorCenter(attractorBounds);
+    return dist(center.x, center.y, center.z, attractorBounds.x.max, attractorBounds.y.max, attractorBounds.z.max);
+    return Math.max(...attractorBounds.map(p => 
         dist(center.x, center.y, center.z, p.x, p.y, p.z)
     ));
 }
@@ -255,4 +284,15 @@ async function updateWeather() {
         }
         return data;
     }
+}
+
+function updateBounds(coordinates) {
+    for (const axis of ['x', 'y', 'z']) {
+        attractorBounds[axis].min = Math.min(attractorBounds[axis].min, coordinates[axis]);
+        attractorBounds[axis].max = Math.max(attractorBounds[axis].max, coordinates[axis]);
+    }
+}
+
+function distanceThresholdMet(previous, next) {
+    return dist(previous.x, previous.y, previous.z, next.x, next.y, next.z) >= distanceThreshold;
 }
