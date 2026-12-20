@@ -32,9 +32,10 @@ let serverURL =
 serverURL += "weather/guys";
 let data = null;
 let geoLocation = false;
+let pointCount;
 
 const maxLoops = 1000000;
-const newCoordinatesPerFrame = 20; //controls how fast the attractor grows
+const newCoordinatesPerFrame = 10; //controls how fast the attractor grows
 const stabilityThreshold = 10;
 const absoluteLimit = 2000;
 const distanceThreshold = 2;
@@ -73,10 +74,6 @@ function draw() {
     background(0);
     drawGrid();
 
-    if (1) {
-        
-    }
-
     if (data === null) {
         return;
     } else {
@@ -87,12 +84,14 @@ function draw() {
     
     drawingContext.clear(drawingContext.DEPTH_BUFFER_BIT);
    
-    if (!stability) {
+    if (!stability || pointCount <= 100000) {
         constructAttractor();
         if (attractor.length >= attractorArraySizeThreshold) {
             constructGeometries();
         }
     }
+
+    calculatePointCount();
     
     if (unfilteredAttractor.length >= stabilityThreshold && detectStability(unfilteredAttractor)) {
         stability = true;
@@ -103,10 +102,16 @@ function draw() {
         handleScaling();
 
         if (attractorGeometries.length > 0) {
-            renderAttractorGeometries()
+            renderAttractorGeometries();
         }
         if (attractor.length > 1) {
             renderAttractor();
+            let pointCoord = attractor.at(-1); 
+            push();
+                stroke(pointCoord.color);
+                strokeWeight(7);
+                point(pointCoord.x, pointCoord.y, pointCoord.z);
+            pop();
         }
     pop();
 
@@ -118,6 +123,22 @@ function draw() {
         displayText('TMP: ' + data.temp, -width / 2 + 10, height / 2 - 50);
         displayText('HUM: ' + data.hum, -width / 2 + 10, height / 2 - 30);
         displayText('PRS: ' + data.pres, -width / 2 + 10, height / 2 - 10);
+    }
+
+    if (pointCount > 1) {
+        displayText('POINTS: ' + pointCount, -width / 2 + 100, height / 2 - 10);
+    }
+}
+
+function calculatePointCount() {
+    if (attractor.length > 1) {
+        pointCount = attractor.length;
+
+        if (attractorGeometries.length > 0) {
+            pointCount += (attractorGeometries.length * attractorArraySizeThreshold);
+        }
+
+        return pointCount;
     }
 }
 
@@ -201,12 +222,12 @@ function lorenzCoordinates({x, y, z}, dt) {
         color: ''
     };
 
-    p.color = attractorColor(p.z);
+    p.color = attractorColor(p);
 
     return p;
 }
 
-function attractorColor(z) {
+function attractorColor({x, y, z}) { 
     let zRange = {
         max: attractorBounds.z.max,
         min: attractorBounds.z.min
@@ -216,7 +237,11 @@ function attractorColor(z) {
         return color('#ffaa00');
     }
 
-    return lerpColor(color('#9966ff'), color('#ffaa00'), map(z, zRange.min, zRange.max, 0, 1, true))
+    let xColor = lerpColor(color('#9966ff'), color('#99cc33'), map(x, zRange.min, zRange.max, 0, 1, true));
+    let yColor = lerpColor(color(xColor), color('#41c4f7'), map(y, zRange.min, zRange.max, 0, 1, true));
+    let zColor = lerpColor(color(yColor), color('#ffaa00'), map(z, zRange.min, zRange.max, 0, 1, true));
+
+    return zColor; // lerpColor(color('#9966ff'), color('#ffaa00'), map(z, zRange.min, zRange.max, 0, 1, true))
 }
 
 function mapColor(coord, {min, max}) {
