@@ -1,15 +1,20 @@
+//TODO store color in attractor object
+//TODO use buildGeometry() and model() to cache object to reuse geometry across frames
+//TODO clean up
+
 let sigma; // = 46; //10;
 let rho; // = 93; //28;
 let beta; // = 30.11; //8/3;
 let attractor = [];
 let unfilteredAttractor = [];
 
-let coordinates = {x: 0.1, y: 0, z: 0}
+let coordinates = {x: 0.1, y: 0, z: 0, color: '#ffaa0000'};
 attractor.push(coordinates);
 unfilteredAttractor.push(coordinates);
 let dt = 0.001;
 let currentLoop = 0;
 let maxLoops = 1000000;
+let newCoordinatesPerFrame = 20; //controls how fast the attractor grows
 
 let cameraDim = {angle: 0, radius: 400};
 
@@ -34,6 +39,11 @@ let distanceThreshold = 2;
 
 async function setup() {
     createCanvas(400, 400, WEBGL);
+    background(0);
+    perspective();
+    camera(300, -100, 400, 0, 0, 0, 0, 1, 0);
+    drawingContext.clear(drawingContext.DEPTH_BUFFER_BIT);
+    drawGrid();
 
     const lcarsFont = await loadFont('fonts/Antonio-Regular.ttf');
     textFont(lcarsFont);
@@ -49,12 +59,14 @@ async function setup() {
 
 function draw() {
     background(0);
+
     //this shit helps position the text
     perspective();
-    camera(300, -200, 400, 0, 0, 0, 0, 1, 0);
+    camera(300, -100, 400, 0, 0, 0, 0, 1, 0);
 
     background(0);
     drawGrid();
+
     if (data === null) {
         return;
     } else {
@@ -62,11 +74,11 @@ function draw() {
         rho = data.hum;
         beta = data.pres;
     }
+    
     drawingContext.clear(drawingContext.DEPTH_BUFFER_BIT);
-    //camera(300, -200, 400, 0, 0, 0, 0, 1, 0);
    
     if (!stability) {
-        for (let i = 0; i < 20 && currentLoop < maxLoops; i++, currentLoop++) {
+        for (let i = 0; i < newCoordinatesPerFrame && currentLoop < maxLoops; i++, currentLoop++) {
                 coordinates = lorenzCoordinates(coordinates, dt);
                 if (![coordinates.x, coordinates.y, coordinates.z].every(v => Number.isFinite(v) && Math.abs(v) <= absoluteLimit)) {
                     break;
@@ -91,7 +103,7 @@ function draw() {
 
     push();
         //camera(0, cameraDim.radius * sin(cameraDim.angle), cameraDim.radius * cos(cameraDim.angle), 0, 0, 0, 0, cos(cameraDim.angle), -sin(cameraDim.angle));
-        rotateX(cameraDim.angle)
+        rotateY(cameraDim.angle)
         cameraDim.angle += 0.01;
 
         let center = findAttractorCenter(attractor);
@@ -101,7 +113,7 @@ function draw() {
             noFill();
             beginShape();
                 attractor.forEach(p => {
-                    stroke(attractorColor(p));
+                    stroke(p.color);
                     vertex(p.x, p.y, p.z);
                 })
             endShape();
@@ -144,18 +156,27 @@ function draw() {
 }
 
 function lorenzCoordinates({x, y, z}, dt) {
-    return {
+    let p = {
         x: x + (sigma * (y - x)) * dt,
         y: y + (x * (rho - z) - y) * dt,
-        z: z + (x * y - beta * z) * dt
-    }
+        z: z + (x * y - beta * z) * dt,
+        color: ''
+    };
+
+    p.color = attractorColor(p.z);
+
+    return p;
 }
 
-function attractorColor({x, y, z}) {
+function attractorColor(z) {
     let zRange = {
         max: attractorBounds.z.max,
         min: attractorBounds.z.min
     };
+
+    if (!Number.isFinite(zRange.min) || !Number.isFinite(zRange.max) || zRange.min === zRange.max) {
+        return color('#ffaa00');
+    }
 
     return lerpColor(color('#9966ff'), color('#ffaa00'), map(z, zRange.min, zRange.max, 0, 1, true))
 }
@@ -175,9 +196,6 @@ function findAttractorCenter(attractor) {
 function findBoundingRadius(attractor) {
     let center = findAttractorCenter(attractorBounds);
     return dist(center.x, center.y, center.z, attractorBounds.x.max, attractorBounds.y.max, attractorBounds.z.max);
-    return Math.max(...attractorBounds.map(p => 
-        dist(center.x, center.y, center.z, p.x, p.y, p.z)
-    ));
 }
 
 function fitToScreen(attractor) {
@@ -186,7 +204,7 @@ function fitToScreen(attractor) {
 
     let scaleFactor = cameraDim.radius * sin(fieldOfView / 2) / boundingRadius
 
-    return scaleFactor - (scaleFactor * 0.1);
+    return scaleFactor - (scaleFactor * 0.3);
 }
 
 function detectStability(points) {
@@ -206,30 +224,23 @@ function drawGrid() {
     const spacing = 30;
 
     push();
-        translate(0, 0, 0)
+        translate(0, 0, 0);
         stroke('#ffaa0055');
-        //loor
-       // line(0, 0, 0, width/2, 0, 0);
-        for (let i = spacing; i < 400; i+= spacing) {
-            line(0, 0, i, width/2, 0, i);
-        }
-        //line(0, 0, 0, 0, 0, width/2);
+
         for (let i = spacing; i < 400; i += spacing) {
+            line(0, 0, i, width, 0, i);
             line(i, 0, 0, i, 0, width);
         }
 
-        //line(0, -height/2, 0, 0, 0, 0);
+        for (let i = 0; i < 400; i += spacing) {
+            line(0, -i, 0, 0, -i, width);
+            line(0, 0, i, 0, -height + 100, i);
+        }
 
         for (let i = 0; i < 400; i += spacing) {
             line(0, -i, 0, width, -i, 0);
             line(i, 0, 0, i, -height, 0);
         }
-
-        for (let i = 0; i < 400; i += spacing) {
-            line(0, -i, 0, 0, -i, width);
-            line(0, 0, i, 0, -height, i);
-        }
-    
     pop();
 }
 
