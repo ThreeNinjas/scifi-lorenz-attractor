@@ -5,19 +5,24 @@
 let sigma; // = 46; //10;
 let rho; // = 93; //28;
 let beta; // = 30.11; //8/3;
+
 let attractor = [];
 let unfilteredAttractor = [];
+let attractorGeometries = [];
 
 let coordinates = {x: 0.1, y: 0, z: 0, color: '#ffaa0000'};
 attractor.push(coordinates);
 unfilteredAttractor.push(coordinates);
+
+let attractorBounds = {
+    x: {min: Infinity, max: -Infinity},
+    y: {min: Infinity, max: -Infinity},
+    z: {min: Infinity, max: -Infinity},
+};
+
 let dt = 0.001;
 let currentLoop = 0;
-let maxLoops = 1000000;
-let newCoordinatesPerFrame = 20; //controls how fast the attractor grows
-
 let cameraDim = {angle: 0, radius: 400};
-
 let stability = false;
 
 const params = new URLSearchParams(window.location.search);
@@ -26,16 +31,14 @@ let serverURL =
     local == 1 ? "http://localhost:3000/" : "https://jasonjbru.net/api/";
 serverURL += "weather/guys";
 let data = null;
-let position = false;
+let geoLocation = false;
 
-let attractorBounds = {
-    x: {min: Infinity, max: -Infinity},
-    y: {min: Infinity, max: -Infinity},
-    z: {min: Infinity, max: -Infinity},
-};
-
-let absoluteLimit = 2000;
-let distanceThreshold = 2;
+const maxLoops = 1000000;
+const newCoordinatesPerFrame = 20; //controls how fast the attractor grows
+const stabilityThreshold = 10;
+const absoluteLimit = 2000;
+const distanceThreshold = 2;
+const attractorArraySizeThreshold = 500;
 
 async function setup() {
     createCanvas(400, 400, WEBGL);
@@ -48,10 +51,13 @@ async function setup() {
     const lcarsFont = await loadFont('fonts/Antonio-Regular.ttf');
     textFont(lcarsFont);
     textStyle(NORMAL);
+
+
+    displayText('Loading...', -50, 1, CENTER)
  
-    position = await getLocation();
-    if (position) {
-        serverURL += `?lat=${position.lat}&lon=${position.lon}`;
+    geoLocation = await getLocation();
+    if (geoLocation) {
+        serverURL += `?lat=${geoLocation.lat}&lon=${geoLocation.lon}`;
     }
 
     await loadWeather();
@@ -67,6 +73,10 @@ function draw() {
     background(0);
     drawGrid();
 
+    if (1) {
+        
+    }
+
     if (data === null) {
         return;
     } else {
@@ -78,81 +88,109 @@ function draw() {
     drawingContext.clear(drawingContext.DEPTH_BUFFER_BIT);
    
     if (!stability) {
-        for (let i = 0; i < newCoordinatesPerFrame && currentLoop < maxLoops; i++, currentLoop++) {
-                coordinates = lorenzCoordinates(coordinates, dt);
-                if (![coordinates.x, coordinates.y, coordinates.z].every(v => Number.isFinite(v) && Math.abs(v) <= absoluteLimit)) {
-                    break;
-                }
-                updateBounds(coordinates);
-
-                if (distanceThresholdMet(attractor.at(-1), coordinates)) {
-                    attractor.push(coordinates);
-                }
-
-                unfilteredAttractor.push(coordinates);
-                if (unfilteredAttractor.length > 10) {
-                    unfilteredAttractor.shift();
-                }
-
+        constructAttractor();
+        if (attractor.length >= attractorArraySizeThreshold) {
+            constructGeometries();
         }
     }
     
-    if (unfilteredAttractor.length >= 10 && detectStability(unfilteredAttractor)) {
+    if (unfilteredAttractor.length >= stabilityThreshold && detectStability(unfilteredAttractor)) {
         stability = true;
     }
 
     push();
-        //camera(0, cameraDim.radius * sin(cameraDim.angle), cameraDim.radius * cos(cameraDim.angle), 0, 0, 0, 0, cos(cameraDim.angle), -sin(cameraDim.angle));
-        rotateY(cameraDim.angle)
-        cameraDim.angle += 0.01;
+        handleRotation();
+        handleScaling();
 
-        let center = findAttractorCenter(attractor);
-        scale(fitToScreen(attractor));
-        translate(-center.x, -center.y, -center.z);
-        if (attractor.length > 1) {
-            noFill();
-            beginShape();
-                attractor.forEach(p => {
-                    stroke(p.color);
-                    vertex(p.x, p.y, p.z);
-                })
-            endShape();
+        if (attractorGeometries.length > 0) {
+            renderAttractorGeometries()
         }
-        
-    
+        if (attractor.length > 1) {
+            renderAttractor();
+        }
     pop();
 
     if (stability) {
-        push();
-            resetMatrix();
-            camera();
-            ortho();
-            drawingContext.disable(drawingContext.DEPTH_TEST);
-            fill('#339cccff');
-            noStroke();
-            textAlign(LEFT, TOP);
-            textSize(20);
-            text('STABILITY ACHIEVED', -width / 2 + 10, -height / 2 + 10);
-            drawingContext.enable(drawingContext.DEPTH_TEST);
-        pop();
+        displayText('STABILITY ACHIEVED', -width / 2 + 10, -height / 2 + 10, TOP);
     }
 
     if (data) {
+        displayText('TMP: ' + data.temp, -width / 2 + 10, height / 2 - 50);
+        displayText('HUM: ' + data.hum, -width / 2 + 10, height / 2 - 30);
+        displayText('PRS: ' + data.pres, -width / 2 + 10, height / 2 - 10);
+    }
+}
+
+function constructGeometries() {
+    const geometry = new p5.Geometry();
+
+    geometry.vertices = attractor.map(p => createVector(p.x, p.y, p.z));
+    geometry.edges = attractor.slice(1).map((p, i) => [i, i + 1]);
+    geometry.vertexStrokeColors = attractor.flatMap(p => color(p.color).array());
+
+    attractorGeometries.push(geometry);
+    attractor = attractor.slice(-1);
+}
+
+function handleRotation() {
+    rotateY(cameraDim.angle);
+    cameraDim.angle += 0.01;
+}
+
+function handleScaling() {
+    let center = findAttractorCenter(attractor);
+    scale(fitToScreen(attractor));
+    translate(-center.x, -center.y, -center.z);
+}
+
+function displayText(content, x, y, verticalAlign = BOTTOM) {
     push();
-        resetMatrix();
-        camera();
-        ortho();
-        drawingContext.disable(drawingContext.DEPTH_TEST);
-        fill('#339cccff');
-        noStroke();
-        textAlign(LEFT, BOTTOM);
-        textSize(20);
-        text('TMP: ' + data.temp, -width / 2 + 10, height / 2 - 50);
-        text('HUM: ' + data.hum, -width / 2 + 10, height / 2 - 30);
-        text('PRS: ' + data.pres, -width / 2 + 10, height / 2 - 10);
-        drawingContext.enable(drawingContext.DEPTH_TEST);
+    resetMatrix();
+    camera();
+    ortho();
+    drawingContext.disable(drawingContext.DEPTH_TEST);
+    fill('#339cccff');
+    noStroke();
+    textAlign(LEFT, verticalAlign);
+    textSize(20);
+    text(content, x, y);
+    drawingContext.enable(drawingContext.DEPTH_TEST);
     pop();
 }
+
+function renderAttractor() {
+    noFill();
+    beginShape();
+    attractor.forEach(p => {
+        stroke(p.color);
+        vertex(p.x, p.y, p.z);
+    });
+    endShape();
+}
+
+function renderAttractorGeometries() {
+    attractorGeometries.forEach(ag => {
+        model(ag);
+    })
+}
+
+function constructAttractor() {
+    for (let i = 0; i < newCoordinatesPerFrame && currentLoop < maxLoops; i++, currentLoop++) {
+        coordinates = lorenzCoordinates(coordinates, dt);
+        if (![coordinates.x, coordinates.y, coordinates.z].every(v => Number.isFinite(v) && Math.abs(v) <= absoluteLimit)) {
+            break;
+        }
+        updateBounds(coordinates);
+
+        if (distanceThresholdMet(attractor.at(-1), coordinates)) {
+            attractor.push(coordinates);
+        }
+
+        unfilteredAttractor.push(coordinates);
+        if (unfilteredAttractor.length > stabilityThreshold) {
+            unfilteredAttractor.shift();
+        }
+    }
 }
 
 function lorenzCoordinates({x, y, z}, dt) {
