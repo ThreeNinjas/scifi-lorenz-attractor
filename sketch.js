@@ -131,8 +131,8 @@ function draw() {
     }
 
     if (infinityDetected) {
-        let text = 'INFINITY DETECTED';
-        displayText(text, width/2 - textWidth(text) - 10, -height/2 + 10, TOP);
+        let infText = 'INFINITY DETECTED';
+        displayText(infText, width/2 - textWidth(text) - 10, -height/2 + 10, TOP);
     }
 
     if (data) {
