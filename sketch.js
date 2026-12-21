@@ -24,6 +24,7 @@ let dt = 0.001;
 let currentLoop = 0;
 let cameraDim = {angle: 0, radius: 400};
 let stability = false;
+let infinityDetected = false;
 
 const params = new URLSearchParams(window.location.search);
 const local = params.get('local');
@@ -32,7 +33,8 @@ let serverURL =
 serverURL += "weather/guys";
 let data = null;
 let geoLocation = false;
-let pointCount;
+let pointCount = 0;
+let font;
 
 const maxLoops = 1000000;
 const newCoordinatesPerFrame = 10; //controls how fast the attractor grows
@@ -49,22 +51,27 @@ async function setup() {
     drawingContext.clear(drawingContext.DEPTH_BUFFER_BIT);
     drawGrid();
 
-    const lcarsFont = await loadFont('fonts/Antonio-Regular.ttf');
-    textFont(lcarsFont);
+    font = await loadFont('fonts/Antonio-Regular.ttf');
+    textFont(font);
     textStyle(NORMAL);
 
 
-    displayText('Loading...', -50, 1, CENTER)
+    //displayText('Loading...', -50, 1, CENTER)
  
     geoLocation = await getLocation();
     if (geoLocation) {
         serverURL += `?lat=${geoLocation.lat}&lon=${geoLocation.lon}`;
     }
 
-    await loadWeather();
+    loadWeather();
 }
 
 function draw() {
+    if (data === null || !font) {
+        loadingScreen();
+        return;
+    } 
+
     background(0);
 
     //this shit helps position the text
@@ -80,6 +87,10 @@ function draw() {
         sigma = data.temp;
         rho = data.hum;
         beta = data.pres;
+
+        // sigma = data.clouds;
+        // rho = data.windSpeed;
+        // beta = data.vis;
     }
     
     drawingContext.clear(drawingContext.DEPTH_BUFFER_BIT);
@@ -119,14 +130,32 @@ function draw() {
         displayText('STABILITY ACHIEVED', -width / 2 + 10, -height / 2 + 10, TOP);
     }
 
-    if (data) {
-        displayText('TMP: ' + data.temp, -width / 2 + 10, height / 2 - 50);
-        displayText('HUM: ' + data.hum, -width / 2 + 10, height / 2 - 30);
-        displayText('PRS: ' + data.pres, -width / 2 + 10, height / 2 - 10);
+    if (infinityDetected) {
+        let text = 'INFINITY DETECTED';
+        displayText(text, width/2 - textWidth(text) - 10, -height/2 + 10, TOP);
     }
 
-    if (pointCount > 1) {
-        displayText('POINTS: ' + pointCount, -width / 2 + 100, height / 2 - 10);
+    if (data) {
+        displayText('TMP: ' + data.temp, -width / 2 + 10, height / 2 - 70);
+        displayText('HUM: ' + data.hum, -width / 2 + 10, height / 2 - 50);
+        displayText('PRS: ' + data.pres, -width / 2 + 10, height / 2 - 30);
+    }
+
+    
+        displayText('POINTS: ' + pointCount, -width / 2 + 10, height / 2 - 10);
+}
+
+let loadingText = 'Loading';
+
+function loadingScreen() {
+    displayText(loadingText, -50, 1, CENTER)
+    
+    if (frameCount % 10 === 0) {
+        if ((loadingText.split('.').length -1) < 3) {
+            loadingText += '.';
+        } else {
+            loadingText = 'Loading';
+        }
     }
 }
 
@@ -195,10 +224,15 @@ function renderAttractorGeometries() {
     })
 }
 
+function containsInifinities(point) {
+    infinityDetected = ![point.x, point.y, point.z].every(p => Number.isFinite(p) && Math.abs(p) <= absoluteLimit);
+    return infinityDetected;
+}
+
 function constructAttractor() {
     for (let i = 0; i < newCoordinatesPerFrame && currentLoop < maxLoops; i++, currentLoop++) {
         coordinates = lorenzCoordinates(coordinates, dt);
-        if (![coordinates.x, coordinates.y, coordinates.z].every(v => Number.isFinite(v) && Math.abs(v) <= absoluteLimit)) {
+        if (containsInifinities(coordinates)) {
             break;
         }
         updateBounds(coordinates);
@@ -228,20 +262,19 @@ function lorenzCoordinates({x, y, z}, dt) {
 }
 
 function attractorColor({x, y, z}) { 
-    let zRange = {
-        max: attractorBounds.z.max,
-        min: attractorBounds.z.min
-    };
+    if (containsInifinities({x, y, z})) {
+        return;
+    }
 
-    if (!Number.isFinite(zRange.min) || !Number.isFinite(zRange.max) || zRange.min === zRange.max) {
+    if (!Number.isFinite(attractorBounds.x.min) || !Number.isFinite(attractorBounds.x.max) || attractorBounds.x.min === attractorBounds.x.max) {
         return color('#ffaa00');
     }
 
-    let xColor = lerpColor(color('#9966ff'), color('#99cc33'), map(x, zRange.min, zRange.max, 0, 1, true));
-    let yColor = lerpColor(color(xColor), color('#41c4f7'), map(y, zRange.min, zRange.max, 0, 1, true));
-    let zColor = lerpColor(color(yColor), color('#ffaa00'), map(z, zRange.min, zRange.max, 0, 1, true));
+    let xColor = lerpColor(color('#9966ff'), color('#99cc33'), map(x, attractorBounds.x.min, attractorBounds.x.max, 0, 1, true));
+    let yColor = lerpColor(color('#9966ff'), color('#41c4f7'), map(y, attractorBounds.y.min, attractorBounds.y.max, 0, 1, true));
+    let zColor = lerpColor(color('#9966ff'), color('#ffaa00'), map(z, attractorBounds.z.min, attractorBounds.z.max, 0, 1, true));
 
-    return zColor; // lerpColor(color('#9966ff'), color('#ffaa00'), map(z, zRange.min, zRange.max, 0, 1, true))
+    return lerpColor(lerpColor(xColor, yColor, 0.5), zColor, 1/3);
 }
 
 function mapColor(coord, {min, max}) {
