@@ -35,6 +35,7 @@ let data = null;
 let geoLocation = false;
 let pointCount = 0;
 let font;
+let countDownToRefresh = 1800;
 
 const maxLoops = 1000000;
 const newCoordinatesPerFrame = 10; //controls how fast the attractor grows
@@ -66,13 +67,26 @@ async function setup() {
     loadWeather();
 }
 
+let lastTick = 0;
+
 function draw() {
+    if (millis() - lastTick >= 1000) {
+        countDownToRefresh--;
+        lastTick = millis();
+    }
+    
     background(0);
     drawGrid();
     if (data === null || !font) {
         loadingScreen();
         return;
     } 
+
+    if (data.message) {
+        displayText('Weather is not currently available.', -125, 1, CENTER)
+        displayText('Trying again in ' + countDownToRefresh + ' seconds.', -125, 26, CENTER);
+        return;
+    }
 
     //this shit helps position the text
     perspective();
@@ -377,7 +391,6 @@ async function updateWeather() {
     let oldData = data;
 
     try {
-        
         const nextData = await fetch(serverURL)
             .then(r => r.json());
         data = nextData && nextData.error ? oldData : nextData;
