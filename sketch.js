@@ -46,9 +46,9 @@ const attractorArraySizeThreshold = 500;
 async function setup() {
     createCanvas(400, 400, WEBGL);
     background(0);
-    perspective();
-    camera(300, -100, 400, 0, 0, 0, 0, 1, 0);
-    drawingContext.clear(drawingContext.DEPTH_BUFFER_BIT);
+    // perspective();
+    // camera(300, -100, 400, 0, 0, 0, 0, 1, 0);
+    // drawingContext.clear(drawingContext.DEPTH_BUFFER_BIT);
     drawGrid();
 
     font = await loadFont('fonts/Antonio-Regular.ttf');
@@ -67,12 +67,12 @@ async function setup() {
 }
 
 function draw() {
+    background(0);
+    drawGrid();
     if (data === null || !font) {
         loadingScreen();
         return;
     } 
-
-    background(0);
 
     //this shit helps position the text
     perspective();
@@ -151,7 +151,7 @@ function loadingScreen() {
     displayText(loadingText, -50, 1, CENTER)
     
     if (frameCount % 10 === 0) {
-        if ((loadingText.split('.').length -1) < 3) {
+        if ((loadingText.split('.').length -1) < 6) {
             loadingText += '.';
         } else {
             loadingText = 'Loading';
@@ -317,6 +317,9 @@ function detectStability(points) {
 }
 
 function drawGrid() {
+    perspective();
+    camera(300, -100, 400, 0, 0, 0, 0, 1, 0);
+    drawingContext.clear(drawingContext.DEPTH_BUFFER_BIT);
     const spacing = 30;
 
     push();
