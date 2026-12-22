@@ -30,7 +30,7 @@ const params = new URLSearchParams(window.location.search);
 const local = params.get('local');
 let serverURL =
     local == 1 ? "http://localhost:3000/" : "https://jasonjbru.net/api/";
-serverURL += "weather/guys";
+serverURL += "weather/currentWeather";
 let data = null;
 let geoLocation = false;
 let pointCount = 0;
